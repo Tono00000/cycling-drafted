@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Cycling Drafted
 
-## Getting Started
+Fantasy league: pick 20 riders; each scores `max(0, UCI points 2027 − UCI points 2026)`.
+Riders aren't exclusive. One global ranking.
 
-First, run the development server:
+## Stack
+Next.js 16 (App Router, server actions) · Prisma 6 · Postgres · cheerio for PCS pages.
+Hosted target: Vercel + any Postgres (Neon, Supabase, Vercel Postgres).
 
+## Run locally
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env        # fill in DATABASE_URL and SESSION_SECRET
+npm install
+npx prisma migrate dev
+npm run dev                 # http://localhost:3000
+npm test                    # parser + scoring unit tests
+npx tsx scripts/dev/seed-test.ts   # optional fake riders/points for local testing
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Points data (procyclingstats.com)
+- Season points = sum of the UCI column on `procyclingstats.com/rider/<slug>/<season>`.
+  (PCS's UCI *ranking* is a rolling 52 weeks, so it isn't used.)
+- A rider joins the game when someone pastes their PCS link; the name is read from PCS.
+- `GET /api/cron/update-points` (Vercel Cron, daily 05:00 UTC, see `vercel.json`) fetches
+  base-season points once per rider, then refreshes game-season points, stalest first,
+  within a ~4.5 min budget. Requests are spaced 1.5 s apart.
+- `npm run update-points` does a full refresh with no time limit.
+- Parsing follows the selectors used by the open-source `procyclingstats` Python package.
+  If PCS changes its markup, parsing throws (and the rider is reported as failed)
+  rather than recording 0.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy (Vercel)
+1. Push this folder to a GitHub repo and import it in Vercel.
+2. Create a Postgres database; set `DATABASE_URL`, `SESSION_SECRET`, `CRON_SECRET`, `TEAM_LOCK_AT` in Vercel env vars.
+3. `npm run build` runs `prisma migrate deploy` first.
+4. Add your domain under Project → Settings → Domains.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Note: Vercel Hobby runs crons at most once a day. With many distinct riders, one run may
+not cover them all; the next run continues with the stalest ones.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Not built yet
+Password reset (needs an email provider), transfers, friend leagues, admin page.
